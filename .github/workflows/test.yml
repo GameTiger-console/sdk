@@ -20,4 +20,4 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-pil python3-numpy
-          python3 -m py_compile tools/pack.py tools/icons.py tools/font.py
+          python3 -m py_compile tools/pack.py tools/icons.py tools/font.py tools/objmodel.py tools/render_models.py

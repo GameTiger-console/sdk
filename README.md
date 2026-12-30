@@ -1,6 +1,6 @@
 # GameTiger SDK
 
-The engine of the [GameTiger](https://github.com/codetiger/GameTiger) console, which the firmware and the programs on the card share: the board, the display, keys, sound, battery, flash and saves, the driver for the microSD card, the fonts and look of the menus, the list of games from the card, and how a program and the firmware start each other. The firmware and the programs have it as the submodule `sdk`, each at the version it was tested with: [Python](https://github.com/GameTiger-console/micropython), [Game Boy](https://github.com/GameTiger-console/gb-emu), [NES](https://github.com/GameTiger-console/nes-emu), the [media player](https://github.com/GameTiger-console/media-player), [Doom](https://github.com/GameTiger-console/doom) and the [PC emulator](https://github.com/GameTiger-console/x86).
+The engine of the [GameTiger](https://github.com/codetiger/GameTiger) console, which the firmware and the programs on the card share: the board, the display, keys, sound, battery, flash and saves, the driver for the microSD card, the fonts and look of the menus, the list of games from the card, and how a program and the firmware start each other. The firmware and the programs have it as the submodule `sdk`, each at the version it was tested with: [Python](https://github.com/GameTiger-console/micropython), [Game Boy](https://github.com/GameTiger-console/gb-emu), [NES](https://github.com/GameTiger-console/nes-emu), the [media player](https://github.com/GameTiger-console/media), [Doom](https://github.com/GameTiger-console/doom) and the [PC emulator](https://github.com/GameTiger-console/x86).
 
 It is not the [Pico SDK](https://github.com/raspberrypi/pico-sdk), which all of them need as well.
 
@@ -22,6 +22,8 @@ It is not the [Pico SDK](https://github.com/raspberrypi/pico-sdk), which all of 
 | `linker/pico_flash_region.ld` | Links a program to the slot for games, at 0x10200000 |
 | `tools/pack.py` | Makes the `.tiger` file from the binary of a program and its `app.json` |
 | `tools/icons.py` | Makes the icons of the list of a program, `listSprite` |
+| `tools/objmodel.py` | Helper for writing 3D voxel icon/logo models as `.obj` and `.mtl` files |
+| `tools/render_models.py` | Renders `.obj` voxel models as pixel-art PNG icons with Blender |
 | `tools/memory.sh` | Checks the free heap of a program |
 | `tests` | Tests on a computer, and in `tests/host` the replacements of drivers and the Pico SDK that the tests of the programs use too |
 
@@ -97,7 +99,7 @@ The [Developer Guide](https://github.com/codetiger/GameTiger/blob/main/docs/dev_
 
 ## Changing it
 
-A change here reaches the firmware and the programs only when they move their submodule to it. Run `tests/run.sh` here, commit and push, then update the submodule in each of them, and build and test them there: their tests cover this code too. `src/engine/applink.h` is the agreement between the firmware and the programs, so raise `APP_VERSION` when it changes in a way that older programs do not follow. The firmware shows files with another version on the home screen, but does not start them. Version 2 added the name and the icons.
+A change here reaches the firmware and the programs only when they move their submodule to it. Run `tests/run.sh` here, commit and push, then update the submodule in each of them, and build and test them there: their tests cover this code too. `src/engine/applink.h` is the agreement between the firmware and the programs, so raise `APP_VERSION` when it changes in a way that older programs do not follow. The firmware shows files with another version on the home screen, but does not start them. Version 2 added the name and the icons; version 3 requires programs to respect `appSlotEnd` for firmware bundles in flash (`AppBundle`).
 
 All of them read and write the same settings and high scores, so only add fields at the end of `Settings`, and numbers at the end of `ScreenEnum`.
 

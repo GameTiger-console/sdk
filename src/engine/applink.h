@@ -53,11 +53,13 @@ typedef struct {
 
 // The firmware and the program start each other with a restart of the chip. A note in
 // the scratch register 0 of the watchdog says why, and register 1 has a value for it.
-// Register 2 is 0 from the firmware. A program can use it to tell itself something when
-// it starts itself again.
+// Register 2 is 0 from the firmware, or APP_CONTINUE when the player pressed Start on
+// the home screen to go on with the last game. A program can use it to tell itself
+// something when it starts itself again.
 // They do not survive a power cycle, which therefore always leads to the menu.
 // A program can also start itself again with APP_NOTE_START.
 #define APP_NOTE_START 0x47545354u // Start the program in the slot. The value is the volume, 0 to 256.
 #define APP_NOTE_RETURNED 0x47545245u // It has ended
+#define APP_CONTINUE 1u // In register 2: start the game that was played last
 
 #endif

@@ -14,7 +14,8 @@ flash. The entry on the menu of the firmware follows at the end, from app.json:
         "accent": "#c83a1c",                 the color of the rings behind the icon
         "icon": "icon.png",                  48 x 48 pixels, with transparency
         "largeIcon": "icon-large.png",       96 x 96 pixels, for the selected entry
-        "keys": [["A", "Shoot"], ...]        shown before the program starts
+        "keys": [["A", "Shoot"], ...]        shown before the program starts. Without
+                                             them, it starts at once.
     }
 
 The paths of the icons are relative to app.json. Needs Pillow and NumPy.
@@ -53,7 +54,7 @@ def text(app, key, size):
 
 
 def readKeys(app):
-    keys = app.get("keys")
+    keys = app.get("keys", [])
     if not isinstance(keys, list) or not all(isinstance(pair, list) and len(pair) == 2 for pair in keys):
         sys.exit('app.json needs the keys as a list of pairs, such as [["A", "Shoot"]]')
     lines = []

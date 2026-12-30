@@ -1,29 +1,53 @@
 # GameTiger SDK
 
-What the [GameTiger](https://github.com/codetiger/GameTiger) firmware and the separate programs for the console share: the board, how a program and the firmware work together, the driver for the microSD card, and the fonts of the menus. The firmware, [Doom](https://github.com/GameTiger-console/doom) and the [PC emulator](https://github.com/GameTiger-console/x86) have it as the submodule `sdk`, each at the version it was tested with.
+The engine of the [GameTiger](https://github.com/codetiger/GameTiger) console, which the firmware and the programs on the card share: the board, the display, keys, sound, battery, flash and saves, the driver for the microSD card, the fonts and look of the menus, the list of games from the card, and how a program and the firmware start each other. The firmware and the programs have it as the submodule `sdk`, each at the version it was tested with: [Python](https://github.com/GameTiger-console/micropython), [Game Boy](https://github.com/GameTiger-console/gb-emu), [NES](https://github.com/GameTiger-console/nes-emu), the [media player](https://github.com/GameTiger-console/media-player), [Doom](https://github.com/GameTiger-console/doom) and the [PC emulator](https://github.com/GameTiger-console/x86).
 
 It is not the [Pico SDK](https://github.com/raspberrypi/pico-sdk), which all of them need as well.
 
 | Path | What it is |
 |---|---|
+| `gametiger.cmake` | Adds the engine to a build, see below. It also sets the board and the parts of the flash. |
 | `boards/gametiger_rp2040.h` | The board for the Pico SDK: `PICO_BOARD=gametiger_rp2040`, with this folder in `PICO_BOARD_HEADER_DIRS` |
 | `src/board_config.h` | The pins of the display, keys, speaker, card and battery |
+| `src/drivers` | Display (with pictures of emulators scaled by the PIO), keys, sound, battery, flash, the card, and the start of programs (`program.h`) |
 | `src/engine/applink.h` | How the firmware and a program in the slot for games start each other, and the format of a `.tiger` file: its header and its entry on the home screen |
-| `src/engine/crc32.h` | The CRC-32 of the program, which the header has |
-| `src/engine/color.h` | The colors of the display |
-| `src/drivers/sdbus.*`, `src/drivers/sdcard.*` | The driver for the microSD card, with a PIO program, as the pins cannot use the built-in SPI |
+| `src/engine/screen.h` | A screen, which the main loop updates and draws 59.7 times a second. `ScreenEnum` also numbers the saved high scores. |
+| `src/engine/appmain.cpp` | The main loop of a program made of screens, with its `screenRegistry` (`src/screens/registry.h`) |
+| `src/screens/romlistscreen.*`, `src/screens/cardgame.h` | The list of games of one kind on the card, which copies the chosen one into the flash (`src/engine/romstore.*`) and runs it |
+| `src/engine/savedata.*` | Settings and high scores, at the end of the flash |
+| `src/engine/cardsave.*`, `gamesave.*`, `batterysave.*` | Saves of games on the card, or in the flash if the card fails |
+| `src/engine/font.*`, `text.*`, `theme.*`, `assets/generated` | Fonts, colors and the parts of menus, such as titles, panels and key hints. `tools/font.py` makes `fonts.h` from `assets/fonts`. |
+| `src/engine/framebuffer.*`, `image.*` | Drawing |
 | `src/engine/storage.*`, `third_party/fatfs` | Files on the card, with FatFs |
-| `assets/generated/fonts.h` | The fonts of the menus, made by `tools/font.py` from `assets/fonts` |
 | `linker/pico_flash_region.ld` | Links a program to the slot for games, at 0x10200000 |
 | `tools/pack.py` | Makes the `.tiger` file from the binary of a program and its `app.json` |
+| `tools/icons.py` | Makes the icons of the list of a program, `listSprite` |
+| `tools/memory.sh` | Checks the free heap of a program |
+| `tests` | Tests on a computer, and in `tests/host` the replacements of drivers and the Pico SDK that the tests of the programs use too |
 
 ## Using it
 
-Add it as a submodule, then use its folders in the build:
+Add it as a submodule:
 
 ```sh
 git submodule add https://github.com/GameTiger-console/sdk.git sdk
 ```
+
+A program made of screens, like the Game Boy emulator, uses all of it:
+
+```cmake
+include(${CMAKE_CURRENT_LIST_DIR}/sdk/gametiger.cmake)   # Before the Pico SDK, as it sets the board
+include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
+project(program LANGUAGES C CXX ASM)
+pico_sdk_init()
+add_executable(program src/registry.cpp src/icons.cpp ...)
+target_include_directories(program PRIVATE src assets)
+gametiger_app(program)
+```
+
+The program defines `screenRegistry`, whose first entry is the screen it starts with, usually a `RomListScreen` for a `CardGameKind`, and `listSprite`, the icons of its list, by including the header that `tools/icons.py` writes. Leaving the first screen goes back to the firmware. The games that the list copies go into the flash behind the program. When the player presses Start on the home screen to go on with the last game, the program starts the screen in `lastGame` of the settings.
+
+A program with its own main loop, like Doom or the PC emulator, can use parts of it instead:
 
 ```cmake
 set(PICO_BOARD gametiger_rp2040)
@@ -61,7 +85,7 @@ Then make the file for the card. The firmware knows nothing about a program: its
 | `text` | The line below the name, up to 39 letters |
 | `accent` | The color of the rings behind the icon |
 | `icon`, `largeIcon` | PNG files with transparency, 48 x 48 and 96 x 96 pixels, relative to `app.json`. They share 256 colors. |
-| `keys` | Shown before the program starts, up to 207 bytes in all |
+| `keys` | Shown before the program starts, up to 207 bytes in all. Without them, the program starts at once, as it shows its own. |
 
 ```sh
 python3 sdk/tools/pack.py build/program.bin build/program.tiger app.json [data file and its address]...
@@ -73,9 +97,11 @@ The [Developer Guide](https://github.com/codetiger/GameTiger/blob/main/docs/dev_
 
 ## Changing it
 
-A change here reaches the firmware and the programs only when they move their submodule to it. Commit and push it here first, then update the submodule in each of them, and build and test them there: their tests cover this code. `src/engine/applink.h` is the agreement between the firmware and the programs, so raise `APP_VERSION` when it changes in a way that older programs do not follow. The firmware shows files with another version on the home screen, but does not start them. Version 2 added the name and the icons.
+A change here reaches the firmware and the programs only when they move their submodule to it. Run `tests/run.sh` here, commit and push, then update the submodule in each of them, and build and test them there: their tests cover this code too. `src/engine/applink.h` is the agreement between the firmware and the programs, so raise `APP_VERSION` when it changes in a way that older programs do not follow. The firmware shows files with another version on the home screen, but does not start them. Version 2 added the name and the icons.
 
-`tools/font.py` needs Pillow. Run it after changing the fonts, and commit `assets/generated/fonts.h`.
+All of them read and write the same settings and high scores, so only add fields at the end of `Settings`, and numbers at the end of `ScreenEnum`.
+
+`tools/font.py` needs Pillow. Run it after changing the fonts, and commit `assets/generated/fonts.h`. The older font `assets/generated/alphanumfont.h` has no generator and is maintained by hand.
 
 Only the RP2040 of the V3 board is supported so far.
 

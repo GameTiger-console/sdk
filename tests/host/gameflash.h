@@ -85,4 +85,19 @@ void writeRomSector(int sector, const uint8_t *data) {
     for (int i = 0; i < SAVE_SECTOR_SIZE; i++)
         romFlash[sector * SAVE_SECTOR_SIZE + i] &= romFlashBroken ? 0 : data[i];
 }
+
+// The programs that the firmware brings, empty unless a test fills it. Their files are
+// in the firmware's area, from 0x10000000, or in the slot.
+#include "engine/applink.h"
+static AppBundle appBundle;
+static uint8_t firmwareFlash[APP_BUNDLE_ADDRESS + 4096 - 0x10000000];
+
+const AppBundle *readAppBundle() { return &appBundle; }
+
+const uint8_t *readFlash(uint32_t address) {
+    if(address >= APP_ADDRESS && address < APP_SLOT_END)
+        return &romFlash[address - APP_ADDRESS];
+    checkFlash(address >= 0x10000000 && address < APP_BUNDLE_ADDRESS);
+    return &firmwareFlash[address - 0x10000000];
+}
 #endif

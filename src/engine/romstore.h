@@ -39,6 +39,9 @@ public:
     ~RomCopy() { this->close(); }
     // Returns READY if the flash already has this game, or COPYING
     Status open(const RomEntry &entry);
+    // The same for a file that is in the flash already, such as a program that the
+    // firmware brings. The id stands for this file.
+    Status openFlash(const uint8_t *data, uint32_t size, uint32_t id);
     // Opens a file that is not copied. Returns READY or what is wrong with it.
     static Status openFile(const RomFormat &format, const RomEntry &entry, FIL &file);
     // Copies the next part. Takes up to about 0.2 seconds.
@@ -53,21 +56,26 @@ public:
     static uint32_t getRomSize();
 
     // The part of the slot that it uses: from the first block to the header block, which
-    // says what is in front of it. All of the slot for the firmware, which is the default.
+    // says what is in front of it. All of the slot for the firmware, which is the default:
+    // a header block of -1 is the last block, in front of the programs that it brings.
     static void useArea(int firstBlock, int headerBlock);
     // For a program in the slot: the blocks behind its code, which take this many bytes
     // from the start of the slot. They end in front of the last block, which says which
     // program it is for the firmware.
     static void useAreaAfter(uint32_t programSize);
+    // How many blocks the slot has, see appSlotEnd in engine/applink.h
+    static int getSlotBlocks();
 
 private:
     const RomFormat &format;
     FIL file;
+    const uint8_t *source = NULL; // Instead of the file
     bool isOpen = false;
     char savePath[SAVE_PATH_SIZE] = "";
     uint32_t fileId = 0, size = 0, done = 0;
 
     Status check(const RomEntry &entry);
+    Status startCopy();
     Status copyPart();
 };
 

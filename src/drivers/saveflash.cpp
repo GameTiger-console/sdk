@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 
+#include "engine/applink.h"
+
 #include "hardware/flash.h"
 #include "pico/flash.h"
 #include "pico/platform.h"
@@ -16,6 +18,8 @@ static_assert(SAVE_PAGE_SIZE * SAVE_PAGES_PER_SECTOR == FLASH_SECTOR_SIZE, "Unex
 static_assert(ROM_AREA_OFFSET == LINKER_FLASH_SIZE, "The flash size in CMakeLists.txt does not match the board");
 static_assert(SAVE_AREA_OFFSET % FLASH_SECTOR_SIZE == 0 && GAME_SAVE_AREA_OFFSET % FLASH_SECTOR_SIZE == 0, "The save areas must start at a sector");
 
+static_assert(XIP_BASE + ROM_AREA_OFFSET == APP_ADDRESS && XIP_BASE + ROM_AREA_OFFSET + ROM_AREA_SIZE == APP_SLOT_END, "The slot does not match engine/applink.h");
+static_assert(XIP_BASE + OLD_HIGHSCORE_OFFSET == APP_BUNDLE_ADDRESS + 4096, "The table of the bundle is at the end of the firmware's area");
 static_assert(ROM_AREA_OFFSET % FLASH_BLOCK_SIZE == 0 && ROM_AREA_SIZE % FLASH_BLOCK_SIZE == 0 && ROM_BLOCK_SIZE == FLASH_BLOCK_SIZE, "Whole blocks are erased");
 
 extern char __flash_binary_end;
@@ -79,6 +83,14 @@ void eraseRomBlock(int block) {
 
 void writeRomSector(int sector, const uint8_t *data) {
     run({ROM_AREA_OFFSET + (uint32_t)sector * SAVE_SECTOR_SIZE, SAVE_SECTOR_SIZE, data});
+}
+
+const AppBundle *readAppBundle() {
+    return (const AppBundle*)APP_BUNDLE_ADDRESS;
+}
+
+const uint8_t *readFlash(uint32_t address) {
+    return (const uint8_t*)address;
 }
 
 const uint32_t *readOldHighScores() {

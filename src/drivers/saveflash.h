@@ -38,6 +38,12 @@ const uint8_t *readRomFlash(int sector);
 void eraseRomBlock(int block);
 void writeRomSector(int sector, const uint8_t *data);
 
+// The programs that the firmware brings in the flash, see engine/applink.h
+struct AppBundle;
+const AppBundle *readAppBundle();
+// The data at an address of the flash, such as of a file in the bundle
+const uint8_t *readFlash(uint32_t address);
+
 // High scores of firmware up to v0.4.0, NULL if the firmware now covers them
 const uint32_t *readOldHighScores();
 

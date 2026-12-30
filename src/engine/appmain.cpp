@@ -54,13 +54,15 @@ static void checkScreenSwitch() {
         return;
     shouldSwitchScreen = false;
 
-    // A screen passes its own id to leave it. Built-in games go back to the list.
+    // A screen passes its own id to leave it. Built-in games go back to the list, the
+    // first screen, and leaving that goes back to the firmware.
     int8_t index = findScreen(newScreenId);
+    bool isOpened = newScreenId != screen->screenId && index >= 0 && screenRegistry[index].create != NULL;
     if(newScreenId == screen->screenId && index >= homeScreenCount) {
         index = 0;
         newOption = 1;
+        isOpened = true;
     }
-    const bool isOpened = newScreenId != screen->screenId && index >= 0 && screenRegistry[index].create != NULL;
     // Delete the old screen first, as there may not be enough memory for both. That
     // also finishes the save of a game.
     delete screen;

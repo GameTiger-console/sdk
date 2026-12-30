@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "drivers/saveflash.h"
+#include "engine/applink.h"
 #include "engine/cardsave.h"
 #include "engine/crc32.h"
 #include "engine/font.h"
@@ -24,10 +25,19 @@ struct RomHeader {
 #define SECTORS_PER_BLOCK (ROM_BLOCK_SIZE / SAVE_SECTOR_SIZE)
 #define SECTORS_PER_STEP 4
 
-// The firmware uses the whole slot, see useArea
-static int romFirstBlock = 0, romHeaderBlock = ROM_AREA_SIZE / ROM_BLOCK_SIZE - 1;
-#define HEADER_SECTOR (romHeaderBlock * SECTORS_PER_BLOCK + SECTORS_PER_BLOCK - 1)
-#define MAX_ROM_SIZE ((uint32_t)(romHeaderBlock - romFirstBlock) * ROM_BLOCK_SIZE)
+// The firmware uses the whole slot, see useArea: -1 is its last block.
+static int romFirstBlock = 0, romHeaderBlock = -1;
+#define HEADER_SECTOR (headerBlock() * SECTORS_PER_BLOCK + SECTORS_PER_BLOCK - 1)
+#define MAX_ROM_SIZE ((uint32_t)(headerBlock() - romFirstBlock) * ROM_BLOCK_SIZE)
+
+int RomCopy::getSlotBlocks() {
+    static_assert(APP_SLOT_END - APP_ADDRESS == ROM_AREA_SIZE);
+    return (appSlotEnd(readAppBundle()) - APP_ADDRESS) / ROM_BLOCK_SIZE;
+}
+
+static int headerBlock() {
+    return romHeaderBlock >= 0 ? romHeaderBlock : RomCopy::getSlotBlocks() - 1;
+}
 
 static uint32_t headerChecksum(const RomHeader &header) {
     return crc32((const uint8_t*)&header, offsetof(RomHeader, checksum));
@@ -193,14 +203,35 @@ RomCopy::Status RomCopy::open(const RomEntry &entry) {
         this->close();
         return status;
     }
+    return this->startCopy();
+}
+
+RomCopy::Status RomCopy::startCopy() {
     RomHeader header;
     memcpy(&header, readRomFlash(HEADER_SECTOR), sizeof(header));
     if(header.magic == ROM_HEADER_MAGIC && header.checksum == headerChecksum(header) && header.fileId == this->fileId && header.size == this->size) {
         this->close();
         return READY;
     }
-    eraseRomBlock(romHeaderBlock);
+    eraseRomBlock(headerBlock());
+    // A program keeps the header of its games in the block in front of it. The new
+    // program could overwrite these games, so they are gone for it.
+    if(romFirstBlock == 0 && headerBlock() > 1)
+        eraseRomBlock(headerBlock() - 1);
     return COPYING;
+}
+
+RomCopy::Status RomCopy::openFlash(const uint8_t *data, uint32_t size, uint32_t id) {
+    this->close();
+    this->done = 0;
+    this->size = size;
+    this->fileId = id;
+    this->savePath[0] = 0;
+    if(size > MAX_ROM_SIZE)
+        return TOO_LARGE;
+    this->source = data;
+    this->isOpen = true;
+    return this->startCopy();
 }
 
 RomCopy::Status RomCopy::openFile(const RomFormat &format, const RomEntry &entry, FIL &file) {
@@ -225,7 +256,10 @@ RomCopy::Status RomCopy::copyPart() {
         int sector = romFirstBlock * SECTORS_PER_BLOCK + this->done / SAVE_SECTOR_SIZE;
         UINT length;
         const uint32_t left = this->size - this->done, part = left < SAVE_SECTOR_SIZE ? left : SAVE_SECTOR_SIZE;
-        if(f_read(&this->file, buffer, part, &length) != FR_OK || length != part)
+        // From the flash too through the buffer, as nothing may read the flash while it is written
+        if(this->source != NULL)
+            memcpy(buffer, this->source + this->done, part);
+        if(this->source == NULL && (f_read(&this->file, buffer, part, &length) != FR_OK || length != part))
             status = READ_ERROR;
         else {
             memset(buffer + part, 0xff, SAVE_SECTOR_SIZE - part);
@@ -264,9 +298,10 @@ RomCopy::Status RomCopy::step() {
 }
 
 void RomCopy::close() {
-    if(this->isOpen)
+    if(this->isOpen && this->source == NULL)
         f_close(&this->file);
     this->isOpen = false;
+    this->source = NULL;
 }
 
 const uint8_t *RomCopy::getRom() {
@@ -286,6 +321,6 @@ void RomCopy::useArea(int first, int header) {
 
 void RomCopy::useAreaAfter(uint32_t programSize) {
     const int first = (programSize + ROM_BLOCK_SIZE - 1) / ROM_BLOCK_SIZE;
-    const int lastBlock = ROM_AREA_SIZE / ROM_BLOCK_SIZE - 1;
+    const int lastBlock = getSlotBlocks() - 1;
     useArea(first, first < lastBlock - 1 ? lastBlock - 1 : first);
 }

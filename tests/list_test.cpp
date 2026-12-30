@@ -271,7 +271,54 @@ static void testProgramArea() {
     screen.update(17);
     CHECK(memcmp(romFlash, program.data(), programSize) == 0);
     CHECK(memcmp(romFlash + LAST_BLOCK * ROM_BLOCK_SIZE, firmwareHeader.data(), ROM_BLOCK_SIZE) == 0);
-    RomCopy::useArea(0, LAST_BLOCK);
+    RomCopy::useArea(0, -1);
+}
+
+static uint32_t copyAll(RomCopy &copy, RomCopy::Status status) {
+    uint32_t steps = 0;
+    for (; status == RomCopy::COPYING && steps < 100000; steps++)
+        status = copy.step();
+    CHECK(status == RomCopy::READY);
+    return steps;
+}
+
+// A firmware that brings programs in the flash: the slot ends in front of them
+static void testBundle() {
+    const int slotBlocks = 40;
+    const uint32_t slotEnd = APP_ADDRESS + slotBlocks * ROM_BLOCK_SIZE;
+    for (uint32_t end : {slotEnd + 1, APP_ADDRESS, APP_SLOT_END + ROM_BLOCK_SIZE}) { // Damaged tables count as none
+        appBundle = {APP_BUNDLE_MAGIC, 0, end, 0, {}};
+        CHECK(RomCopy::getSlotBlocks() == ROM_AREA_SIZE / ROM_BLOCK_SIZE);
+    }
+    appBundle = {APP_BUNDLE_MAGIC ^ 1, 0, slotEnd, 0, {}};
+    CHECK(RomCopy::getSlotBlocks() == ROM_AREA_SIZE / ROM_BLOCK_SIZE);
+    appBundle = {APP_BUNDLE_MAGIC, 1, slotEnd, 0, {}};
+    CHECK(RomCopy::getSlotBlocks() == slotBlocks && appSlotEnd(&appBundle) == slotEnd);
+
+    // A program keeps its games in front of the last block
+    RomCopy::useAreaAfter(3 * ROM_BLOCK_SIZE - 10);
+    CHECK(MAX_ROM_SIZE == (uint32_t)(slotBlocks - 2 - 3) * ROM_BLOCK_SIZE);
+
+    // The firmware copies a program from the flash, without touching what is behind the slot
+    std::vector<uint8_t> program = makeFile(2 * ROM_BLOCK_SIZE + 5, 'P'), behind(ROM_BLOCK_SIZE, 0x77), gamesHeader(ROM_BLOCK_SIZE, 0x33);
+    memcpy(firmwareFlash + 0x100000, program.data(), program.size());
+    memcpy(romFlash + slotBlocks * ROM_BLOCK_SIZE, behind.data(), behind.size());
+    memcpy(romFlash + (slotBlocks - 2) * ROM_BLOCK_SIZE, gamesHeader.data(), gamesHeader.size());
+    RomCopy::useArea(0, -1);
+    CHECK(MAX_ROM_SIZE == (uint32_t)(slotBlocks - 1) * ROM_BLOCK_SIZE);
+    RomCopy copy(xyzFormat);
+    CHECK(copy.openFlash(readFlash(0x10100000), slotBlocks * ROM_BLOCK_SIZE, 1) == RomCopy::TOO_LARGE);
+    CHECK(copyAll(copy, copy.openFlash(readFlash(0x10100000), program.size(), 1)) > 0);
+    CHECK(RomCopy::getRomSize() == program.size() && memcmp(RomCopy::getRom(), program.data(), program.size()) == 0);
+    CHECK(memcmp(romFlash + slotBlocks * ROM_BLOCK_SIZE, behind.data(), behind.size()) == 0);
+    // The games of the program before could be overwritten by this one
+    CHECK(std::all_of(romFlash + (slotBlocks - 2) * ROM_BLOCK_SIZE, romFlash + (slotBlocks - 1) * ROM_BLOCK_SIZE, [](uint8_t value) { return value == 0xff; }));
+    // Once more without copying
+    CHECK(copyAll(copy, copy.openFlash(readFlash(0x10100000), program.size(), 1)) == 0);
+    CHECK(copyAll(copy, copy.openFlash(readFlash(0x10100000), program.size(), 2)) > 0);
+
+    appBundle = {};
+    RomCopy::useArea(0, -1);
 }
 
 static std::vector<uint8_t> makeSave(uint32_t size, uint32_t number) {
@@ -373,6 +420,7 @@ int main(int argc, char **argv) {
     testMessages();
     testKinds();
     testProgramArea();
+    testBundle();
     testUnfinishedSave();
     fprintf(stderr, "Game list passed\n");
     return 0;
